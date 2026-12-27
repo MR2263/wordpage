@@ -1,0 +1,60 @@
+@font-face{font-family:DM Sans;src:url('/dm-sans.woff2') format('woff2');font-weight:400 700;font-display:swap}
+@font-face{font-family:Instrument Serif;src:url('/instrument-serif.woff2') format('woff2');font-display:swap}
+@font-face{font-family:Symbols;src:url('/icons.ttf') format('truetype');font-display:block}
+:root{color-scheme:light;--paper:#f8f7fc;--white:#fff;--ink:#251e38;--muted:#645b77;--line:#e5deef;--purple:#513ab8;--lavender:#eee9ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 'DM Sans','Microsoft YaHei','PingFang SC',sans-serif}
+button{font:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:3px solid #8d77ee;outline-offset:4px}
+h1,h2,p,ul,blockquote{margin:0}
+main{width:min(100%,620px);margin:auto;padding:42px 22px calc(30px + env(safe-area-inset-bottom));outline:0}
+.icon{font:normal 22px/1 Symbols;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;font-feature-settings:'liga';-webkit-font-smoothing:antialiased}
+.page-title{display:flex;align-items:center;gap:14px;min-height:46px;margin-bottom:19px}
+.page-title h1{font-size:29px;line-height:1.2;letter-spacing:-.045em}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 17px;border-radius:11px;border:1px solid var(--line);background:var(--white);color:var(--ink);font-weight:700}
+.button.primary{border-color:var(--purple);background:var(--purple);color:var(--white)}
+.button.primary:hover{background:#452ba5}
+.button.secondary:hover,.button.back:hover,.wrong-link:hover{background:var(--lavender)}
+.button.back{min-height:42px;padding:7px 10px;font-size:14px}
+.button .icon{font-size:20px}
+.entry{background:#372870;color:var(--white);padding:29px;border-radius:22px}
+.entry-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:#ffffff22;color:#f3eeff;margin-bottom:15px}
+.entry h2{font-size:clamp(28px,6vw,40px);letter-spacing:-.055em;line-height:1.25}
+.entry p{color:#efe8ff;margin:10px 0 20px}
+.entry .button.primary{background:var(--white);color:var(--purple);border-color:var(--white)}
+.entry .button.primary:hover{background:var(--lavender)}
+.entry .button.secondary{background:transparent;color:var(--white);border-color:#d4c9fc}
+.entry .button.secondary:hover{background:#ffffff20}
+.wrong-link{display:flex;align-items:center;width:100%;margin-top:14px;gap:12px;padding:13px;border:1px solid var(--line);border-radius:14px;background:var(--white);color:var(--ink);text-align:left}
+.wrong-icon{display:grid;place-items:center;width:39px;height:39px;background:var(--lavender);color:var(--purple);border-radius:10px}
+.wrong-link strong{flex:1}
+.count,.muted,.round-progress,.failures{font-size:14px;color:var(--muted)}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:17px;padding:20px}
+.stack{display:grid;gap:14px}
+.stack .button{justify-self:start}
+.stack .filename{overflow-wrap:anywhere}
+progress{display:block;appearance:none;width:100%;height:7px;border:0;border-radius:8px;background:var(--lavender);overflow:hidden;accent-color:var(--purple)}
+progress::-webkit-progress-bar{background:var(--lavender)}
+progress::-webkit-progress-value{background:var(--purple)}
+progress::-moz-progress-bar{background:var(--purple)}
+.round-progress{display:grid;gap:7px;margin-bottom:14px}
+.prompt{text-align:center;padding:19px 0 22px}
+.prompt h2{font:clamp(48px,12vw,78px)/1.05 'Instrument Serif',Georgia,serif;overflow-wrap:anywhere;margin:8px 0 3px}
+.answer{border-top:1px solid var(--line);padding:14px 0 18px}
+.meaning{font-weight:700;overflow-wrap:anywhere}
+blockquote{margin-top:11px;border-left:2px solid #c9b9fa;padding-left:11px;overflow-wrap:anywhere}
+blockquote small,.words span{display:block;color:var(--muted)}
+.actions{display:flex;gap:9px}
+.actions .button{flex:1;min-width:0}
+.words,.failures ul{list-style:none;padding:0}
+.words li,.failures li{overflow-wrap:anywhere;padding:10px 0;border-bottom:1px solid var(--line)}
+.words li:last-child,.failures li:last-child{border:0}
+.words strong{font:26px/1.15 'Instrument Serif',Georgia,serif}
+.failures,.notice{margin-top:14px;padding:11px 13px;background:#f4ecdc;color:#654b20;border-radius:10px;font-size:14px}
+.failures summary{cursor:pointer}
+.failures span{display:block}
+@media(max-width:500px){
+  main{padding:22px 16px calc(26px + env(safe-area-inset-bottom))}
+  .page-title h1{font-size:25px}
+  .entry{padding:23px}
+}
