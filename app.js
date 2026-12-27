@@ -35,6 +35,17 @@ const offlineWorker = import.meta.env.PROD && 'serviceWorker' in navigator && wi
   ? navigator.serviceWorker.register('./sw.js').catch(error => console.warn('离线缓存安装失败', error))
   : null;
 
+const phaseText = {
+  start: '正在启动识别引擎',
+  decode: '正在读取照片',
+  scan: '正在识别照片中的文字',
+};
+
+function stageText(phase, download) {
+  if (phase !== 'download') return phaseText[phase];
+  return download === undefined ? '正在准备识别组件' : `正在下载识别组件 ${download}%`;
+}
+
 function saveWrong() {
   try {
     localStorage.setItem(WRONG_KEY, JSON.stringify([...wrong.values()]));
@@ -119,11 +130,12 @@ function failedList(skipped) {
 }
 
 function importing() {
-  const {total, processed, skipped, fileName} = batch;
+  const {total, processed, skipped, fileName, phase, download} = batch;
   return `${title('识别照片')}
     <section class="panel stack" aria-busy="true">
-      <p role="status">已处理 ${processed} / ${total} 张</p>
-      <progress value="${processed}" max="${total}" aria-label="识别进度"></progress>
+      <p>第 ${processed + 1} / ${total} 张</p>
+      <p role="status" id="ocr-stage">${stageText(phase, download)}</p>
+      <progress id="ocr-progress" ${phase === 'download' && download !== undefined ? `value="${download}"` : ''} max="100" aria-label="当前识别阶段进度"></progress>
       <p class="muted filename">${h(fileName)}</p>
     </section>${failedList(skipped)}`;
 }
@@ -131,7 +143,8 @@ function importing() {
 function noWords() {
   return `${title('没有识别到可抽背的词')}
     <section class="panel stack">
-      <p class="muted">请选择能看清英文单词和中文释义的书页，再试一次。</p>
+      <p class="muted">${h(batch.skipped[0]?.reason ?? '请选择能看清英文单词和中文释义的书页，再试一次。')}</p>
+      ${batch.retryFiles ? button('retry-ocr', '重试识别', 'history', 'primary') : ''}
       ${photoButtons()}
     </section>${failedList(batch.skipped)}`;
 }
@@ -200,7 +213,7 @@ function setView(next) {
 async function importPhotos(files) {
   const job = {
     total: files.length, processed: 0, fileName: files[0].name,
-    skipped: [], controller: new AbortController(),
+    skipped: [], controller: new AbortController(), phase: 'download',
   };
   batch = job;
   setView('importing');
@@ -210,17 +223,34 @@ async function importPhotos(files) {
     if (batch !== job) return;
   }
   const cards = new Map();
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     job.fileName = file.name;
+    job.phase = 'decode';
+    job.download = undefined;
     render();
     try {
       if (file.size > MAX_BYTES) throw new Error('照片超过 15 MB，请裁剪后重试。');
-      const entries = await recognizePhoto(file, job.controller.signal);
+      const entries = await recognizePhoto(file, job.controller.signal, (phase, download) => {
+        if (batch !== job) return;
+        job.phase = phase;
+        job.download = download;
+        main.querySelector('#ocr-stage').textContent = stageText(phase, download);
+        const progress = main.querySelector('#ocr-progress');
+        if (phase === 'download' && download !== undefined) progress.value = download;
+        else progress.removeAttribute('value');
+      });
       const usable = entries.filter(entry => entry.word.trim() && entry.meaning.trim());
       if (!usable.length) throw new Error('未识别出同时含单词和中文释义的词条。');
       usable.forEach(entry => mergeCard(cards, entry));
     } catch (error) {
       job.skipped.push({name: file.name, reason: error.message});
+      if (error.needsRetry) {
+        job.retryFiles = files.slice(index);
+        for (const remaining of files.slice(index + 1)) {
+          job.skipped.push({name: remaining.name, reason: '识别引擎尚未就绪，未处理这张照片。'});
+        }
+        break;
+      }
     }
     if (batch !== job) return;
     job.processed++;
@@ -275,6 +305,9 @@ main.addEventListener('click', event => {
       break;
     case 'start-captured':
       if (capturedPhotos.length) importPhotos(capturedPhotos.splice(0));
+      break;
+    case 'retry-ocr':
+      if (batch?.retryFiles) importPhotos(batch.retryFiles);
       break;
     case 'wrong':
       setView('wrong');

@@ -13,8 +13,8 @@
     "preview": "vite preview --host 0.0.0.0 --port 8765 --strictPort"
   },
   "dependencies": {
-    "@paddleocr/paddleocr-js": "0.4.2",
-    "onnxruntime-web": "1.24.3"
+    "onnxruntime-web": "1.24.3",
+    "ppu-paddle-ocr": "6.11.0"
   },
   "devDependencies": {
     "vite": "7.3.8"

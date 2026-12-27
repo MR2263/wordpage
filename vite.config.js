@@ -1,28 +1,35 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 import {defineConfig} from 'vite';
 
-const runtimeFiles = ['ort-wasm-simd-threaded.jsep.mjs', 'ort-wasm-simd-threaded.jsep.wasm'];
-const runtimeFile = name => new URL(`./node_modules/onnxruntime-web/dist/${name}`, import.meta.url);
+const runtimeFiles = ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm.pack'];
+function runtimeAsset(name) {
+  const file = new URL(`./node_modules/onnxruntime-web/dist/${name.replace(/\.pack$/, '')}`, import.meta.url);
+  const bytes = readFileSync(file);
+  return name.endsWith('.pack') ? gzipSync(bytes) : bytes;
+}
 
 export default defineConfig({
   base: './',
   resolve: {
+    alias: [{find: /^onnxruntime-web$/, replacement: 'onnxruntime-web/wasm'}],
     conditions: ['onnxruntime-web-use-extern-wasm', 'module', 'browser', 'development|production'],
   },
+  optimizeDeps: {include: ['onnxruntime-web/wasm', 'ppu-paddle-ocr/web']},
   plugins: [{
     name: 'wordpage-static-resources',
     configureServer(server) {
       server.middlewares.use('/ocr', (request, response, next) => {
         const name = request.url?.split('?')[0].slice(1);
         if (!runtimeFiles.includes(name)) return next();
-        response.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
-        response.end(readFileSync(runtimeFile(name)));
+        response.setHeader('Content-Type', name.endsWith('.pack') ? 'application/octet-stream' : 'text/javascript');
+        response.end(runtimeAsset(name));
       });
     },
     generateBundle(_, bundle) {
       for (const name of runtimeFiles) {
-        this.emitFile({type: 'asset', fileName: 'ocr/' + name, source: readFileSync(runtimeFile(name))});
+        this.emitFile({type: 'asset', fileName: 'ocr/' + name, source: runtimeAsset(name)});
       }
       const chunks = Object.keys(bundle);
       const files = ['index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
@@ -44,4 +51,5 @@ export default defineConfig({
   build: {
     target: ['safari16.4', 'chrome100'],
   },
+  worker: {format: 'es'},
 });

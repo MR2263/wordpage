@@ -1,86 +1,89 @@
-import {extractEntries} from './recognition.js';
+const limits = {
+  download: {ms: 45_000, message: '识别组件下载超时。请换一个网络，再试一次。'},
+  start: {ms: 25_000, message: '识别引擎启动超时。请关闭其他页面后再试。'},
+  decode: {ms: 15_000, message: '照片读取超时。请换一张 JPG 或 PNG 照片。'},
+  scan: {ms: 40_000, message: '这张照片识别超时。请裁成单页，或用更清晰的照片重试。'},
+};
 
-const base = new URL('./ocr/', document.baseURI);
-let enginePromise;
+let worker;
+let ready = false;
+let pending;
 
-function getEngine() {
-  enginePromise ??= import('@paddleocr/paddleocr-js').then(({PaddleOCR}) => PaddleOCR.create({
-    textDetectionModelName: 'PP-OCRv6_tiny_det',
-    textDetectionModelAsset: {url: new URL('det.tar', base).href},
-    textRecognitionModelName: 'PP-OCRv6_tiny_rec',
-    textRecognitionModelAsset: {url: new URL('rec.tar', base).href},
-    textRecognitionBatchSize: 4,
-    worker: true,
-    ortOptions: {
-      backend: 'wasm',
-      numThreads: 1,
-      wasmPaths: {
-        mjs: new URL('ort-wasm-simd-threaded.jsep.mjs', base).href,
-        wasm: new URL('ort-wasm-simd-threaded.jsep.wasm', base).href,
-      },
-    },
-  })).catch(error => {
-    enginePromise = undefined;
-    throw error;
-  });
-  return enginePromise;
+function engineError(message) {
+  const error = new Error(message);
+  error.needsRetry = true;
+  return error;
 }
 
-async function readPhoto(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    image.src = url;
-    try {
-      await image.decode();
-    } catch {
-      throw new Error(/heic|heif/i.test(file.type + file.name)
-        ? '此浏览器无法读取 HEIC，请转换为 JPG 后重试。'
-        : '无法读取图片，请尝试 JPG、PNG 或 WebP。');
+function clearRequest() {
+  const request = pending;
+  pending = undefined;
+  clearTimeout(request.timer);
+  request.signal.removeEventListener('abort', request.abort);
+  return request;
+}
+
+function stop(error) {
+  worker?.terminate();
+  worker = undefined;
+  ready = false;
+  if (pending) clearRequest().reject(error);
+}
+
+function updatePhase(phase, progress) {
+  if (pending.phase !== phase) {
+    const {ms, message} = limits[phase];
+    clearTimeout(pending.timer);
+    pending.phase = phase;
+    pending.timer = setTimeout(() => stop(phase === 'download' || phase === 'start'
+      ? engineError(message) : new Error(message)), ms);
+  }
+  pending.onPhase(phase, progress);
+}
+
+function getWorker() {
+  if (worker) return worker;
+  const active = new Worker(new URL('./ocr-worker.js', import.meta.url), {type: 'module'});
+  worker = active;
+  active.onmessage = ({data}) => {
+    if (!pending || worker !== active) return;
+    if (data.phase) {
+      if (data.phase === 'decode') ready = true;
+      updatePhase(data.phase, data.progress);
+    } else if (data.error) {
+      if (data.reset) stop(data.engineError ? engineError(data.error) : new Error(data.error));
+      else clearRequest().reject(new Error(data.error));
+    } else {
+      clearRequest().resolve(data.entries);
     }
-    const {naturalWidth: width, naturalHeight: height} = image;
-    if (Math.min(width, height) < 100) throw new Error('照片太小，请重新拍摄。');
-    const scale = Math.min(Math.max(1, 1330 / width), 2150 / Math.max(width, height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(width * scale);
-    canvas.height = Math.round(height * scale);
-    const context = canvas.getContext('2d', {willReadFrequently: true});
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return context.getImageData(0, 0, canvas.width, canvas.height);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  };
+  active.onerror = event => {
+    console.error('OCR worker error', event.message);
+    if (worker === active) stop(engineError('识别引擎无法启动。请刷新页面，或用新版 Safari 或 Chrome 打开。'));
+  };
+  active.onmessageerror = () => {
+    if (worker === active) stop(new Error('照片无法传给识别引擎，请重试。'));
+  };
+  return active;
 }
 
-export async function recognizePhoto(file, signal) {
-  if (!globalThis.WebAssembly || !globalThis.Worker || !globalThis.createImageBitmap) {
-    throw new Error('当前浏览器不支持设备端识别，请用较新的 Safari 或 Chrome 打开。');
-  }
-  const image = await readPhoto(file);
+export async function recognizePhoto(file, signal, onPhase) {
   signal.throwIfAborted();
-  const pending = getEngine();
-  let engine;
-  try {
-    engine = await pending;
-  } catch (error) {
-    console.error('OCR initialization failed', error);
-    throw new Error('识别组件加载失败，请联网后再试。');
+  if (!globalThis.WebAssembly || !globalThis.Worker || !globalThis.createImageBitmap ||
+      !globalThis.OffscreenCanvas || !globalThis.DecompressionStream) {
+    throw engineError('当前浏览器不支持本地识别。请用新版 Safari 或 Chrome 打开。');
   }
-  signal.throwIfAborted();
-  try {
-    const [result] = await engine.predict(image, {
-      textDetLimitType: 'min',
-      textDetLimitSideLen: 736,
-      textDetMaxSideLimit: 1600,
-      textDetBoxThresh: .5,
-      textDetUnclipRatio: 1.6,
-      textRecScoreThresh: .5,
-    });
-    signal.throwIfAborted();
-    return extractEntries(result.items, image);
-  } catch (error) {
-    if (signal.aborted) throw error;
-    console.error('OCR prediction failed', error);
-    throw new Error('识别失败，请重新拍摄或换一张清晰的照片。');
-  }
+  if (pending) throw new Error('已有识别任务正在运行。');
+  return new Promise((resolve, reject) => {
+    const abort = () => stop(signal.reason);
+    pending = {resolve, reject, signal, abort, onPhase};
+    signal.addEventListener('abort', abort, {once: true});
+    updatePhase(ready ? 'decode' : 'download');
+    try {
+      getWorker().postMessage({file, base: new URL('./ocr/', document.baseURI).href});
+    } catch (error) {
+      console.error('Cannot start OCR worker', error);
+      stop(engineError('识别引擎无法启动。请刷新页面，或用新版 Safari 或 Chrome 打开。'));
+    }
+  });
 }

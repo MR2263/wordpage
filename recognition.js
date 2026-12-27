@@ -1,8 +1,9 @@
 const HAN = /[\u3400-\u9fff]/;
 const WORD = /^([A-Za-z]+(?:[-’'][A-Za-z]+)*)(?:\s+(\[[^\]]+\]|\/[^/]+\/))?$/;
 const NUMBERED = /^[①②③④⑤⑥⑦⑧⑨⑩]\s*/;
-const PART = /^(?:adj?|adv|noun|verb|prep|pron|conj|det|int|vt|vi|v|n|a|u|adu)\.?\s*(?=[①②③④⑤\u3400-\u9fff（(])/i;
+const PART = /^(?:adv|adj|adu|ado|ad|noun|verb|prep|pron|conj|det|int|vt|vi|v|n|a|u)\.?\s*(?=[①②③④⑤\u3400-\u9fff（(])/i;
 const TAG = /^\s*[【\[]([^】\]]{0,5})[】\]]\s*/;
+const MEANING_LABEL = /^(?:[【\[]\s*)?(?:词\s*义|释\s*义)\s*(?:[】\]]\s*)?[:：]?\s*/;
 const NOTES = /助|同义|反义|派生|衍生|生$|搭配|词根|联想|短语/;
 const NOTE_PREFIX = /^[【\[]?\s*(?:.{0,3}(?:词根记忆|联想记忆)|助[记忆亿]|同义|反义|派生|衍生)/;
 const PAGE_LABEL = /^(?:核心词|单词表|(?:unit|chapter|lesson)\s*\d+|\d{1,3})$/i;
@@ -79,11 +80,16 @@ function headings(lines, image) {
 function definition(text) {
   const tag = TAG.exec(text);
   if (tag && NOTES.test(tag[1])) return '';
-  const content = tag ? text.slice(tag[0].length) : text;
-  if (!tag && !NUMBERED.test(content) && !PART.test(content)) return '';
+  const label = tag || MEANING_LABEL.exec(text);
+  const content = label ? text.slice(label[0].length) : text;
+  if (!label && !NUMBERED.test(content) && !PART.test(content)) return '';
   const meaning = content.replace(PART, '').replace(/^[.。:： ]+/, '').replace(NUMBERED, '')
     .replace(PART, '').replace(/^[.。:： ]+/, '').trim();
-  return HAN.test(meaning) ? meaning : '';
+  return HAN.test(meaning) ? cleanChinese(meaning) : '';
+}
+
+function cleanChinese(text) {
+  return text.replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, '$1');
 }
 
 function parseEntry({word, phonetic, body}) {
@@ -96,7 +102,7 @@ function parseEntry({word, phonetic, body}) {
   const hasTaggedMeaning = body.some(line => definition(line.text));
 
   function saveExample() {
-    if (english) examples.push({text: english.trim(), translation: translation.trim()});
+    if (english) examples.push({text: english.trim(), translation: cleanChinese(translation.trim())});
     english = '';
     translation = '';
   }
@@ -146,7 +152,7 @@ function parseEntry({word, phonetic, body}) {
         section = 'definition';
       }
     } else if (zh && (pendingDefinition || !hasTaggedMeaning) && !/[A-Za-z]/.test(en)) {
-      definitions.add(text);
+      definitions.add(cleanChinese(text));
       pendingDefinition = false;
     }
   }
