@@ -2,6 +2,8 @@
 
 [打开手机网页版](https://mr2263.github.io/wordpage/)
 
+安卓手机可[下载离线 APK](https://github.com/MR2263/wordpage/releases/latest/download/wordpage-android.apk)。首次识别即可在断网状态运行。[安装与构建说明](android/README.md)
+
 - **拍照**。拍完一张可以继续拍，全部拍完点「开始抽背」。
 - **选择照片**。一次从相册选多张，识别后直接抽背。
 - **错词库**。点「没记住」收录，之后可以单独抽背。再次记住后自动移出。

@@ -1,16 +1,23 @@
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
+import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vite';
 
 const runtimePack = 'ort-wasm-simd-threaded.wasm.pack';
 const runtimeBinary = new URL('./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', import.meta.url);
 const packedRuntime = () => gzipSync(readFileSync(runtimeBinary));
 
-export default defineConfig({
+export default defineConfig(({mode}) => {
+  const android = mode === 'android';
+  return {
   base: './',
+  publicDir: 'public',
   resolve: {
-    alias: [{find: /^onnxruntime-web$/, replacement: 'onnxruntime-web/wasm'}],
+    alias: [
+      {find: /^#photo-ocr$/, replacement: fileURLToPath(new URL(android ? './native-photo-ocr.js' : './photo-ocr.js', import.meta.url))},
+      {find: /^onnxruntime-web$/, replacement: 'onnxruntime-web/wasm'},
+    ],
   },
   optimizeDeps: {include: ['onnxruntime-web/wasm', 'ppu-paddle-ocr/web']},
   plugins: [{
@@ -24,6 +31,7 @@ export default defineConfig({
       });
     },
     generateBundle(_, bundle) {
+      if (android) return;
       this.emitFile({type: 'asset', fileName: 'ocr/' + runtimePack, source: packedRuntime()});
       const chunks = Object.keys(bundle);
       const files = ['index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
@@ -46,4 +54,5 @@ export default defineConfig({
     target: ['safari16.4', 'chrome100'],
   },
   worker: {format: 'es'},
+  };
 });

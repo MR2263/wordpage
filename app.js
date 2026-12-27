@@ -1,4 +1,4 @@
-import {recognizePhoto} from './photo-ocr.js';
+import {recognizePhoto} from '#photo-ocr';
 
 const main = document.querySelector('#main');
 const camera = document.querySelector('#camera');
@@ -31,7 +31,8 @@ let view = 'home';
 let batch = null;
 let round = null;
 const capturedPhotos = [];
-const offlineWorker = import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext
+const offlineWorker = import.meta.env.PROD && import.meta.env.MODE !== 'android' &&
+  'serviceWorker' in navigator && window.isSecureContext
   ? navigator.serviceWorker.register('./sw.js').catch(error => console.warn('离线缓存安装失败', error))
   : null;
 

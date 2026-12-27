@@ -1,0 +1,73 @@
+plugins {
+    id 'com.android.application' version '9.0.1'
+}
+
+android {
+    namespace 'cn.wordpage.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'cn.wordpage.app'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    signingConfigs {
+        offline {
+            if (System.getenv('WORDPAGE_KEYSTORE')) {
+                storeFile file(System.getenv('WORDPAGE_KEYSTORE'))
+                storePassword System.getenv('WORDPAGE_KEYSTORE_PASSWORD')
+                keyAlias 'wordpage'
+                keyPassword System.getenv('WORDPAGE_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.offline
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('wordpageAssets').get().asFile
+}
+
+def buildWeb = tasks.register('buildWeb', Exec) {
+    workingDir rootProject.projectDir.parentFile
+    if (System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('win')) {
+        commandLine 'cmd', '/d', '/c', 'npm.cmd', 'run', 'build:android-web'
+    } else {
+        commandLine 'npm', 'run', 'build:android-web'
+    }
+}
+
+def copyWeb = tasks.register('copyWeb', Sync) {
+    dependsOn buildWeb
+    from(rootProject.file('../dist/android')) {
+        exclude 'ocr/**'
+    }
+    into layout.buildDirectory.dir('wordpageAssets')
+}
+
+tasks.named('preBuild') {
+    dependsOn copyWeb
+}
+
+dependencies {
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.15.0'
+}
