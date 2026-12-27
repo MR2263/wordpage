@@ -33,7 +33,9 @@ export default defineConfig({
         if (!file.startsWith('assets/')) version.update(readFileSync(new URL('./' +
           (file === 'index.html' ? file : 'public/' + file), import.meta.url)));
       }
-      const worker = readFileSync(new URL('./service-worker.js', import.meta.url), 'utf8')
+      const workerSource = readFileSync(new URL('./service-worker.js', import.meta.url), 'utf8');
+      version.update(workerSource);
+      const worker = workerSource
         .replace('/* APP_VERSION */ null', JSON.stringify(version.digest('hex').slice(0, 16)))
         .replace('/* APP_FILES */ []', JSON.stringify([...new Set(files)]));
       this.emitFile({type: 'asset', fileName: 'sw.js', source: worker});

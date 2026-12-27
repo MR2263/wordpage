@@ -29,7 +29,7 @@ self.addEventListener('fetch', event => {
   const isModel = modelFiles.has(request.url.slice(base.length));
   event.respondWith((async () => {
     const cache = await caches.open(isModel ? MODEL_CACHE : APP_CACHE);
-    const existing = await cache.match(request);
+    const existing = await cache.match(request.url, {ignoreVary: true});
     if (existing) return existing;
     const response = await fetch(request);
     if (response.ok) {
