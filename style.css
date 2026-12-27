@@ -15,7 +15,7 @@ main{width:min(100%,620px);margin:auto;padding:42px 22px calc(30px + env(safe-ar
 .button.primary{border-color:var(--purple);background:var(--purple);color:var(--white)}
 .button.primary:hover{background:#452ba5}
 .button.secondary:hover,.button.back:hover,.wrong-link:hover{background:var(--lavender)}
-.button.back{min-height:42px;padding:7px 10px;font-size:14px}
+.button.back{flex:none;white-space:nowrap;min-height:42px;padding:7px 10px;font-size:14px}
 .button .icon{font-size:20px}
 .entry{background:#372870;color:var(--white);padding:29px;border-radius:22px}
 .entry-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:#ffffff22;color:#f3eeff;margin-bottom:15px}
@@ -29,6 +29,7 @@ main{width:min(100%,620px);margin:auto;padding:42px 22px calc(30px + env(safe-ar
 .wrong-icon{display:grid;place-items:center;width:39px;height:39px;background:var(--lavender);color:var(--purple);border-radius:10px}
 .wrong-link strong{flex:1}
 .count,.muted,.round-progress,.failures{font-size:14px;color:var(--muted)}
+.muted{overflow-wrap:anywhere}
 .panel{background:var(--white);border:1px solid var(--line);border-radius:17px;padding:20px}
 .stack{display:grid;gap:14px}
 .stack .button{justify-self:start}

@@ -3,18 +3,14 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {defineConfig} from 'vite';
 
-const runtimeFiles = ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm.pack'];
-function runtimeAsset(name) {
-  const file = new URL(`./node_modules/onnxruntime-web/dist/${name.replace(/\.pack$/, '')}`, import.meta.url);
-  const bytes = readFileSync(file);
-  return name.endsWith('.pack') ? gzipSync(bytes) : bytes;
-}
+const runtimePack = 'ort-wasm-simd-threaded.wasm.pack';
+const runtimeBinary = new URL('./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', import.meta.url);
+const packedRuntime = () => gzipSync(readFileSync(runtimeBinary));
 
 export default defineConfig({
   base: './',
   resolve: {
     alias: [{find: /^onnxruntime-web$/, replacement: 'onnxruntime-web/wasm'}],
-    conditions: ['onnxruntime-web-use-extern-wasm', 'module', 'browser', 'development|production'],
   },
   optimizeDeps: {include: ['onnxruntime-web/wasm', 'ppu-paddle-ocr/web']},
   plugins: [{
@@ -22,15 +18,13 @@ export default defineConfig({
     configureServer(server) {
       server.middlewares.use('/ocr', (request, response, next) => {
         const name = request.url?.split('?')[0].slice(1);
-        if (!runtimeFiles.includes(name)) return next();
-        response.setHeader('Content-Type', name.endsWith('.pack') ? 'application/octet-stream' : 'text/javascript');
-        response.end(runtimeAsset(name));
+        if (name !== runtimePack) return next();
+        response.setHeader('Content-Type', 'application/octet-stream');
+        response.end(packedRuntime());
       });
     },
     generateBundle(_, bundle) {
-      for (const name of runtimeFiles) {
-        this.emitFile({type: 'asset', fileName: 'ocr/' + name, source: runtimeAsset(name)});
-      }
+      this.emitFile({type: 'asset', fileName: 'ocr/' + runtimePack, source: packedRuntime()});
       const chunks = Object.keys(bundle);
       const files = ['index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
         'dm-sans.woff2', 'instrument-serif.woff2', 'icons.ttf',

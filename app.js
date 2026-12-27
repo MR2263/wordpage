@@ -37,6 +37,7 @@ const offlineWorker = import.meta.env.PROD && 'serviceWorker' in navigator && wi
 
 const phaseText = {
   start: '正在启动识别引擎',
+  compat: '正在用兼容模式启动识别',
   decode: '正在读取照片',
   scan: '正在识别照片中的文字',
 };
@@ -141,7 +142,7 @@ function importing() {
 }
 
 function noWords() {
-  return `${title('没有识别到可抽背的词')}
+  return `${title(batch.retryFiles ? '识别暂未启动' : '没有识别到可抽背的词')}
     <section class="panel stack">
       <p class="muted">${h(batch.skipped[0]?.reason ?? '请选择能看清英文单词和中文释义的书页，再试一次。')}</p>
       ${batch.retryFiles ? button('retry-ocr', '重试识别', 'history', 'primary') : ''}
@@ -243,6 +244,7 @@ async function importPhotos(files) {
       if (!usable.length) throw new Error('未识别出同时含单词和中文释义的词条。');
       usable.forEach(entry => mergeCard(cards, entry));
     } catch (error) {
+      if (batch !== job) return;
       job.skipped.push({name: file.name, reason: error.message});
       if (error.needsRetry) {
         job.retryFiles = files.slice(index);

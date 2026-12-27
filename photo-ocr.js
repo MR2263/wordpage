@@ -1,3 +1,6 @@
+import {simd} from 'wasm-feature-detect';
+
+const base = new URL('./ocr/', document.baseURI);
 const limits = {
   download: {ms: 45_000, message: '识别组件下载超时。请换一个网络，再试一次。'},
   start: {ms: 25_000, message: '识别引擎启动超时。请关闭其他页面后再试。'},
@@ -6,84 +9,154 @@ const limits = {
 };
 
 let worker;
-let ready = false;
-let pending;
+let engine;
+let reloadAssets = false;
+const makeCanvas = (width, height) => Object.assign(document.createElement('canvas'), {width, height});
 
 function engineError(message) {
-  const error = new Error(message);
-  error.needsRetry = true;
-  return error;
+  return Object.assign(new Error(message), {needsRetry: true});
 }
 
-function clearRequest() {
-  const request = pending;
-  pending = undefined;
-  clearTimeout(request.timer);
-  request.signal.removeEventListener('abort', request.abort);
-  return request;
+async function withLimit(phase, parent, task) {
+  const controller = new AbortController();
+  const {ms, message} = limits[phase];
+  const timeout = setTimeout(() => controller.abort(new Error(message)), ms);
+  const cancel = () => controller.abort(parent.reason);
+  const stopped = new Promise((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {once: true});
+  });
+  parent.addEventListener('abort', cancel, {once: true});
+  if (parent.aborted) cancel();
+  try {
+    return await Promise.race([stopped, Promise.resolve().then(() => {
+      controller.signal.throwIfAborted();
+      return task(controller.signal);
+    })]);
+  } finally {
+    clearTimeout(timeout);
+    parent.removeEventListener('abort', cancel);
+  }
 }
 
-function stop(error) {
+function stopWorker() {
   worker?.terminate();
   worker = undefined;
-  ready = false;
-  if (pending) clearRequest().reject(error);
 }
 
-function updatePhase(phase, progress) {
-  if (pending.phase !== phase) {
-    const {ms, message} = limits[phase];
-    clearTimeout(pending.timer);
-    pending.phase = phase;
-    pending.timer = setTimeout(() => stop(phase === 'download' || phase === 'start'
-      ? engineError(message) : new Error(message)), ms);
-  }
-  pending.onPhase(phase, progress);
-}
-
-function getWorker() {
-  if (worker) return worker;
-  const active = new Worker(new URL('./ocr-worker.js', import.meta.url), {type: 'module'});
-  worker = active;
-  active.onmessage = ({data}) => {
-    if (!pending || worker !== active) return;
-    if (data.phase) {
-      if (data.phase === 'decode') ready = true;
-      updatePhase(data.phase, data.progress);
-    } else if (data.error) {
-      if (data.reset) stop(data.engineError ? engineError(data.error) : new Error(data.error));
-      else clearRequest().reject(new Error(data.error));
-    } else {
-      clearRequest().resolve(data.entries);
-    }
-  };
-  active.onerror = event => {
-    console.error('OCR worker error', event.message);
-    if (worker === active) stop(engineError('识别引擎无法启动。请刷新页面，或用新版 Safari 或 Chrome 打开。'));
-  };
-  active.onmessageerror = () => {
-    if (worker === active) stop(new Error('照片无法传给识别引擎，请重试。'));
-  };
-  return active;
-}
-
-export async function recognizePhoto(file, signal, onPhase) {
-  signal.throwIfAborted();
-  if (!globalThis.WebAssembly || !globalThis.Worker || !globalThis.createImageBitmap ||
-      !globalThis.OffscreenCanvas || !globalThis.DecompressionStream) {
-    throw engineError('当前浏览器不支持本地识别。请用新版 Safari 或 Chrome 打开。');
-  }
-  if (pending) throw new Error('已有识别任务正在运行。');
+function workerRequest(payload, signal) {
+  const active = worker;
   return new Promise((resolve, reject) => {
-    const abort = () => stop(signal.reason);
-    pending = {resolve, reject, signal, abort, onPhase};
+    const abort = () => finish(signal.reason);
+    function finish(error, result) {
+      signal.removeEventListener('abort', abort);
+      active.onmessage = active.onerror = active.onmessageerror = null;
+      if (error) reject(error);
+      else resolve(result);
+    }
+    active.onmessage = ({data}) => finish(data.error ? new Error(data.error) : null, data);
+    active.onerror = event => {
+      event.preventDefault();
+      finish(new Error(event.message || '浏览器无法启动后台识别'));
+    };
+    active.onmessageerror = () => finish(new Error('浏览器无法传递识别数据'));
     signal.addEventListener('abort', abort, {once: true});
-    updatePhase(ready ? 'decode' : 'download');
+    if (signal.aborted) return abort();
     try {
-      getWorker().postMessage({file, base: new URL('./ocr/', document.baseURI).href});
+      active.postMessage(payload);
     } catch (error) {
-      console.error('Cannot start OCR worker', error);
-      stop(engineError('识别引擎无法启动。请刷新页面，或用新版 Safari 或 Chrome 打开。'));
+      finish(error);
     }
   });
+}
+
+async function prepare(signal, report) {
+  if (!globalThis.WebAssembly?.validate || !await simd().catch(() => false)) {
+    throw engineError('此浏览器内核缺少本地识别所需的 WebAssembly SIMD。请在系统的 Chrome 或 Edge 中打开此网页。');
+  }
+  signal.throwIfAborted();
+  report('download');
+  let assets;
+  try {
+    assets = await withLimit('download', signal, async active => {
+      const {loadAssets} = await import('./ocr-assets.js');
+      const current = await loadAssets(base, report, active, reloadAssets);
+      reloadAssets = false;
+      return current;
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    reloadAssets = true;
+    throw engineError(error.message);
+  }
+
+  report('start');
+  if (globalThis.Worker && globalThis.OffscreenCanvas) {
+    try {
+      worker = new Worker(new URL('./ocr-worker.js', import.meta.url), {type: 'module'});
+      await withLimit('start', signal, active => workerRequest({assets}, active));
+      return;
+    } catch (error) {
+      stopWorker();
+      if (signal.aborted) throw error;
+      console.warn('后台 OCR 无法启动，切换兼容模式', error);
+    }
+  }
+
+  report('compat');
+  try {
+    engine = await withLimit('start', signal, async () => {
+      const {createEngine} = await import('./ocr-engine.js');
+      return createEngine(assets);
+    });
+  } catch (error) {
+    if (signal.aborted) throw error;
+    console.error('兼容 OCR 无法启动', error);
+    reloadAssets = true;
+    throw engineError(`识别引擎启动失败（${error.message}）。请在系统的 Safari、Chrome 或 Edge 中打开此网页。`);
+  }
+}
+
+async function readPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const photo = new Image();
+    photo.src = url;
+    try {
+      await photo.decode();
+    } catch {
+      throw new Error(/heic|heif/i.test(file.type + file.name)
+        ? '此浏览器无法读取 HEIC，请转换为 JPG 后重试。'
+        : '无法读取图片，请尝试 JPG、PNG 或 WebP。');
+    }
+    const {naturalWidth: width, naturalHeight: height} = photo;
+    if (Math.min(width, height) < 100) throw new Error('照片太小，请重新拍摄。');
+    const scale = Math.min(Math.max(1, 1250 / width), 1900 / Math.max(width, height));
+    const canvas = makeCanvas(Math.round(width * scale), Math.round(height * scale));
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    context.drawImage(photo, 0, 0, canvas.width, canvas.height);
+    return context.getImageData(0, 0, canvas.width, canvas.height);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function recognizePhoto(file, signal, report) {
+  signal.throwIfAborted();
+  report('decode');
+  const image = await withLimit('decode', signal, () => readPhoto(file));
+  if (!worker && !engine) await prepare(signal, report);
+  report('scan');
+  try {
+    if (worker) {
+      const {entries} = await withLimit('scan', signal, active => workerRequest({image}, active));
+      return entries;
+    }
+    return await withLimit('scan', signal, async () => {
+      const {scanImage} = await import('./ocr-engine.js');
+      return scanImage(engine, image, makeCanvas);
+    });
+  } catch (error) {
+    stopWorker();
+    throw error;
+  }
 }

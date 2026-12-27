@@ -13,7 +13,7 @@
 - **iPhone** 用 Safari 打开网页，点分享，再选「添加到主屏幕」。
 - **Android** 用 Chrome 打开网页，从菜单选择「安装应用」或「添加到主屏幕」。
 
-适用近期版本的 Safari 和 Chrome。HEIC 照片能否导入取决于浏览器的解码支持；需要时可改用 JPG。
+适用近期版本的 Safari 和 Chrome。若浏览器限制后台识别，网页会尝试兼容模式。若提示内核不支持 WebAssembly SIMD，请复制链接到系统的 Chrome、Edge 或 Safari 打开。HEIC 能否导入取决于浏览器的解码支持，必要时可改用 JPG。
 
 ## 自行托管
 
